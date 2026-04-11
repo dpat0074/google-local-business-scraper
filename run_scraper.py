@@ -35,7 +35,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument(
         "--cities",
         default="all",
-        help='Comma-separated "City,ST" or "all" for built-in list',
+        help='Cities: "all", or "City,ST" pairs (e.g. Charlotte,NC), optional city-only if unique; '
+        'multiple: use commas only inside each pair (Austin,TX,San Diego,CA) or separate with ";"',
     )
     p.add_argument(
         "--categories",
@@ -53,22 +54,63 @@ def parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
+def _city_key(c: USCity) -> str:
+    return f"{c.name},{c.state}"
+
+
+def _lookup_city_by_key(key: str) -> USCity | None:
+    k = key.strip().lower()
+    return next((c for c in US_CITIES if _city_key(c).lower() == k), None)
+
+
+def _resolve_city_segment(segment: str) -> list[USCity]:
+    """Parse one cities argument chunk: 'Charlotte', 'Charlotte,NC', or 'Austin,TX,San Diego,CA'."""
+    parts = [p.strip() for p in segment.split(",") if p.strip()]
+    if not parts:
+        return []
+    if len(parts) == 1:
+        token = parts[0]
+        by_key = _lookup_city_by_key(token)
+        if by_key:
+            return [by_key]
+        name_matches = [c for c in US_CITIES if c.name.lower() == token.lower()]
+        if len(name_matches) == 1:
+            return [name_matches[0]]
+        if len(name_matches) > 1:
+            opts = "; ".join(_city_key(c) for c in name_matches)
+            print(
+                f"Warning: ambiguous city '{token}' — use 'Name,ST' (choices: {opts})",
+                file=sys.stderr,
+            )
+            return []
+        print(f"Warning: unknown city '{token}' — use 'Name,ST' from us_cities.py", file=sys.stderr)
+        return []
+    if len(parts) % 2 != 0:
+        print(
+            f"Warning: bad city list '{segment}' — use pairs City,ST or separate groups with ';'",
+            file=sys.stderr,
+        )
+        return []
+    out: list[USCity] = []
+    for i in range(0, len(parts), 2):
+        key = f"{parts[i]},{parts[i + 1]}"
+        found = _lookup_city_by_key(key)
+        if found:
+            out.append(found)
+        else:
+            print(f"Warning: unknown city '{key}' — use 'Name,ST' from us_cities.py", file=sys.stderr)
+    return out
+
+
 def resolve_cities(spec: str) -> list[USCity]:
     if spec.strip().lower() == "all":
         return list(US_CITIES)
     out: list[USCity] = []
-    for part in spec.split(","):
-        part = part.strip()
-        if not part:
+    for segment in spec.split(";"):
+        segment = segment.strip()
+        if not segment:
             continue
-        found = next(
-            (c for c in US_CITIES if f"{c.name},{c.state}".lower() == part.lower()),
-            None,
-        )
-        if found:
-            out.append(found)
-        else:
-            print(f"Warning: unknown city '{part}' — use 'Name,ST' from us_cities.py", file=sys.stderr)
+        out.extend(_resolve_city_segment(segment))
     return out
 
 

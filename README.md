@@ -14,6 +14,25 @@ A small Python tool that queries **Google Places API (New)** [Text Search](https
 3. Create an **API key** (APIs & Services → Credentials). Restrict the key to Places API (New) if you use key restrictions.
 4. Billing must be enabled on the project if Google requires it for this API.
 
+### Troubleshooting `403` / `SERVICE_DISABLED` / “Places API (New) has not been used…”
+
+Google Cloud lists **two** different products:
+
+| Enable this | Not sufficient by itself |
+|-------------|---------------------------|
+| **Places API (New)** — API name `places.googleapis.com` | **Places API** (legacy) |
+
+This app calls the **New** API (`places.googleapis.com`). If you only enabled the legacy **Places API**, you will still get `403` with `SERVICE_DISABLED` for Places API (New).
+
+1. Open **[APIs & Services → Library](https://console.cloud.google.com/apis/library)** and select the **same** project your API key belongs to (the error JSON shows a project number; confirm it matches in the project picker).
+2. Search for **“Places API (New)”** and click **Enable** (not only “Places API”).
+3. Alternatively use the activation URL from the error message, or:  
+   `https://console.developers.google.com/apis/api/places.googleapis.com/overview?project=YOUR_PROJECT_ID`
+4. Wait **a few minutes** after enabling; changes can take time to propagate.
+5. Confirm **Maps Platform / Places** billing rules for your account—some projects require a billing account even with free tier credits.
+
+Also verify **`GOOGLE_PLACES_API_KEY`** is a key from that same project (Credentials → copy key → re-export or reload your `.env`).
+
 ## Installation
 
 From the project directory:
@@ -64,7 +83,7 @@ python run_scraper.py --out data.json --format json --max-pages 2 --delay 2
 |--------|---------|-------------|
 | `--out` | `businesses.csv` | Output file path (directories are created if needed) |
 | `--format` | `csv` | `csv` or `json` |
-| `--cities` | `all` | Comma-separated `"City,ST"` values, or `all` for the list in `us_cities.py` |
+| `--cities` | `all` | `all`, or one or more `"City,ST"` pairs (commas only *between* city and state). A unique city name alone works (e.g. `Charlotte`). Separate multiple groups with `;` if needed |
 | `--categories` | `all` | Comma-separated category names from `categories.py`, or `all` |
 | `--max-pages` | `3` | Max result pages per query (API returns up to 20 places per page) |
 | `--delay` | `2.0` | Seconds to wait between paginated requests (same city/category) |
@@ -72,7 +91,7 @@ python run_scraper.py --out data.json --format json --max-pages 2 --delay 2
 
 ### Cities and categories
 
-- **Cities** must match entries in `us_cities.py` exactly as `"Name,ST"` (e.g. `Austin,TX`, `New York,NY`). Unknown names print a warning and are skipped.
+- **Cities** must match entries in `us_cities.py`. Use **`Name,ST`** (e.g. `Charlotte,NC`, `New York,NY`). If the city name appears only once in the list, you can use **just the name** (e.g. `Charlotte`). Multiple cities in one argument look like `Austin,TX,San Diego,CA` (pairs of name + state). Use **`;`** to separate entries that would otherwise be ambiguous.
 - **Categories** must be one of the strings in `SAIL_CATEGORIES` in `categories.py` (e.g. `Home Repair`, `Pet Care`).
 
 Examples:
@@ -86,7 +105,18 @@ python run_scraper.py --out austin.csv \
 
 ### Output fields
 
-Each row/object includes fields such as: `sail_category`, `city_query`, `place_id`, `name`, `formatted_address`, `phone`, `rating`, `user_rating_count`, `website`, `google_maps_url`, `latitude`, `longitude`, `business_status`, `types` (pipe-separated).
+Each row/object includes: `sail_category`, `city_query`, `place_id`, `name`, `formatted_address`, `phone` (national format when Google provides it, otherwise international `+…`), `rating`, `user_rating_count`, **pricing** (see below), `website`, `google_maps_url`, `latitude`, `longitude`, `business_status`, `types` (pipe-separated).
+
+**Pricing (from Google Places only when present):** Google does **not** expose per-service menus or itemized prices. The API may still provide:
+
+| Column | Meaning |
+|--------|--------|
+| `price_level` | Coarse bucket, e.g. `PRICE_LEVEL_INEXPENSIVE` … `PRICE_LEVEL_VERY_EXPENSIVE`, or `PRICE_LEVEL_FREE` |
+| `price_currency` | ISO 4217 code when a monetary range exists |
+| `price_range_min` / `price_range_max` | Bounds parsed from Google’s `priceRange` (strings; often empty for non-dining businesses) |
+| `price_range` | Short human-readable summary when bounds exist |
+
+Many local service listings have **no** price fields; those columns are left empty.
 
 ## Customizing the project
 
